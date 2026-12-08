@@ -24,6 +24,28 @@ SENTENCE = (
 )
 
 
+def validate_entry(raw: bytes) -> str:
+    """Validate the bytes just written to entry.txt.
+
+    Returns the decoded sentence. Raises SystemExit with a clear message
+    on the first failed check: the file must be valid UTF-8, at most 180
+    characters, and must not end with a trailing newline.
+    """
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise SystemExit(f"entry.txt is not valid UTF-8: {exc}") from exc
+    if len(text) > 180:
+        raise SystemExit(
+            f"entry.txt is {len(text)} characters, over the 180 limit"
+        )
+    if text.endswith("\n"):
+        raise SystemExit("entry.txt must not end with a trailing newline")
+    if not text.strip():
+        raise SystemExit("entry.txt is blank")
+    return text
+
+
 def main() -> None:
     text = SENTENCE
     if not 1 <= len(text) <= 180:
@@ -32,8 +54,24 @@ def main() -> None:
         raise SystemExit("sentence must not be blank or padded")
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, "entry.txt"), "wb") as f:
+    out_path = os.path.join(out_dir, "entry.txt")
+    with open(out_path, "wb") as f:
         f.write(text.encode("utf-8"))
+    # Post-write verification: read the file back and fail hard if what
+    # landed on disk is not byte-identical to the expected sentence.
+    # A silent partial write or stray byte must never pass as success.
+    with open(out_path, "rb") as f:
+        written = f.read()
+    expected = text.encode("utf-8")
+    if written != expected:
+        raise SystemExit(
+            "verification failed: entry.txt does not match the expected "
+            f"sentence byte-for-byte ({len(written)} bytes on disk, "
+            f"{len(expected)} expected)"
+        )
+    # Validate the on-disk entry itself: valid UTF-8, <=180 chars,
+    # no trailing newline.
+    validate_entry(written)
 
 
 if __name__ == "__main__":
